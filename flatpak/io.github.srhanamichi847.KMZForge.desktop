@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=KMZForge
+Comment=Convierte KMZ/KML a Excel y Excel a KMZ con biblioteca de íconos PNG
+Exec=kmzforge
+Icon=io.github.srhanamichi847.KMZForge
+Terminal=false
+Categories=Utility;Office;
+Keywords=KMZ;KML;Excel;Google Earth;GIS;Coordenadas;Iconos;PNG;
+StartupNotify=true
+StartupWMClass=KMZForge

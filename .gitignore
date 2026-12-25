@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# PyInstaller
+build/
+dist/
+*.spec.bak
+
+# Flatpak
+.flatpak-builder/
+build-dir/
+repo/
+*.flatpak
+
+# Datos generados por la app
+data/
+iconos_extraidos/
+log_*.txt
+reporte_*.txt
+
+# IDE / sistema operativo
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

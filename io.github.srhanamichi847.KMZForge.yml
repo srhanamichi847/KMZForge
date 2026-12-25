@@ -1,0 +1,54 @@
+app-id: io.github.srhanamichi847.KMZForge
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: kmzforge
+
+# El runtime org.freedesktop.Platform 24.08 incluye Python 3.12 + tkinter,
+# así que no hace falta compilar Tcl/Tk. Las dependencias Python se instalan
+# desde flatpak/python3-requirements.json (wheels precompilados con hash).
+finish-args:
+  # Wayland con respaldo X11 (Tk usa XWayland cuando Wayland no está disponible)
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # Los diálogos de archivo de Tk son propios (no usan portales GTK), por lo que
+  # la app necesita leer/escribir donde el usuario elija guardar Excel/KMZ/PNG.
+  - --filesystem=home
+  # Portal de archivos (documentos recientes / aperturas futuras vía portal)
+  - --talk-name=org.freedesktop.portal.Desktop
+
+build-options:
+  env:
+    PYTHONDONTWRITEBYTECODE: '1'
+
+modules:
+  - flatpak/python3-requirements.json
+
+  - name: kmzforge
+    buildsystem: simple
+    build-commands:
+      - install -d "${FLATPAK_DEST}/share/KMZForge" "${FLATPAK_DEST}/bin"
+      - cp -r main.py requirements.txt core ui assets "${FLATPAK_DEST}/share/KMZForge/"
+      - find "${FLATPAK_DEST}/share/KMZForge" -type d -name "__pycache__" -exec rm -rf {} +
+      - install -Dm644 assets/icon_512.png "${FLATPAK_DEST}/share/icons/hicolor/512x512/apps/${FLATPAK_ID}.png"
+      - install -Dm644 "flatpak/${FLATPAK_ID}.desktop" "${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop"
+      - install -Dm644 "flatpak/${FLATPAK_ID}.metainfo.xml" "${FLATPAK_DEST}/share/metainfo/${FLATPAK_ID}.metainfo.xml"
+      - install -Dm755 flatpak/kmzforge.sh "${FLATPAK_DEST}/bin/kmzforge"
+    sources:
+      - type: file
+        path: main.py
+      - type: file
+        path: requirements.txt
+      - type: dir
+        path: core
+        dest: core
+      - type: dir
+        path: ui
+        dest: ui
+      - type: dir
+        path: assets
+        dest: assets
+      - type: dir
+        path: flatpak
+        dest: flatpak

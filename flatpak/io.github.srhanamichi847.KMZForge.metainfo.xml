@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.srhanamichi847.KMZForge</id>
+
+  <name>KMZForge</name>
+  <summary>Convierte KMZ/KML a Excel y Excel a KMZ con biblioteca de íconos PNG</summary>
+
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <description>
+    <p>
+      KMZForge es una aplicación de escritorio para convertir archivos de Google Earth
+      (KMZ y KML) a Excel y viceversa, con una biblioteca persistente de íconos PNG.
+    </p>
+    <p>Funciones principales:</p>
+    <ul>
+      <li>KMZ/KML a Excel leyendo el KML directamente desde el ZIP, sin archivos temporales.</li>
+      <li>Exportación de coordenadas en Grados Decimales, DMS (grados, minutos y segundos) y UTM.</li>
+      <li>Extracción opcional de los íconos PNG incrustados en el KMZ.</li>
+      <li>Biblioteca de íconos con alias, escala, búsqueda y miniatura.</li>
+      <li>Excel a KMZ con validación por fila, ícono por columna o ícono único para todos los puntos.</li>
+      <li>Empaquetado del KMZ con solo los íconos realmente usados y reporte detallado de errores.</li>
+    </ul>
+  </description>
+
+  <developer id="io.github.srhanamichi847">
+    <name>srhanamichi847</name>
+  </developer>
+  <launchable type="desktop-id">io.github.srhanamichi847.KMZForge.desktop</launchable>
+
+  <url type="homepage">https://github.com/srhanamichi847/KMZForge</url>
+  <url type="bugtracker">https://github.com/srhanamichi847/KMZForge/issues</url>
+
+  <provides>
+    <binary>kmzforge</binary>
+  </provides>
+
+  <categories>
+    <category>Utility</category>
+    <category>Office</category>
+  </categories>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="1.0.0" date="2026-12-25">
+      <description>
+        <p>Primera versión pública de KMZForge.</p>
+      </description>
+    </release>
+  </releases>
+</component>

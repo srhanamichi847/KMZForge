@@ -1,0 +1,74 @@
+name: Release
+
+# Al publicar un tag v* (ej. v1.0.0) se compila KMZForge.exe en Windows y
+# KMZForge.flatpak en Linux, y ambos se suben al Release de GitHub.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Generar iconos (icon.ico / icon_512.png)
+        run: python scripts/prepare_icons.py
+
+      - name: Compilar KMZForge.exe con PyInstaller
+        run: pyinstaller --noconfirm --clean KMZForge.spec
+
+      - name: Subir KMZForge.exe al Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/KMZForge.exe
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+
+  flatpak:
+    name: Linux (Flatpak)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar Flatpak y flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder python3-pil
+
+      - name: Añadir Flathub e instalar runtime/SDK 24.08
+        run: |
+          sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+
+      - name: Generar iconos (icon.ico / icon_512.png)
+        run: python3 scripts/prepare_icons.py
+
+      - name: Compilar KMZForge.flatpak
+        run: bash build_flatpak.sh
+
+      - name: Subir KMZForge.flatpak al Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: KMZForge.flatpak
+          generate_release_notes: true
+          fail_on_unmatched_files: true
