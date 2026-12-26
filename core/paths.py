@@ -18,6 +18,7 @@ from pathlib import Path
 
 APP_NAME = "KMZForge"
 APP_ID = "io.github.srhanamichi847.KMZForge"
+APP_VERSION = "1.0.1"
 
 
 def _appdata_dir() -> Path:

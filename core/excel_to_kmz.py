@@ -123,6 +123,14 @@ def generate_template(output_path: str | Path, coord_format: str = "DD", log: Op
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
+    suffix = path.suffix.lower()
+    if suffix in (".csv", ".tsv"):
+        sep = "\t" if suffix == ".tsv" else ","
+        df_template = pd.DataFrame([dict(zip(headers, row)) for row in examples], columns=headers)
+        df_template.to_csv(path, index=False, sep=sep, encoding="utf-8-sig")
+        log(f"Plantilla {suffix[1:].upper()} ({fmt}) generada: {path}", "ok")
+        return path
+
     wb = Workbook()
     ws = wb.active
     ws.title = "Ubicaciones"
@@ -216,7 +224,7 @@ def _resolve_columns(df: pd.DataFrame, coord_format: str) -> dict[str, Optional[
         ]
     if missing:
         raise ValueError(
-            f"El Excel no contiene las columnas requeridas para el formato {coord_format}: "
+            f"El archivo no contiene las columnas requeridas para el formato {coord_format}: "
             f"{', '.join(missing)}. Columnas encontradas: {', '.join(map(str, df.columns))}"
         )
     return cols
@@ -384,6 +392,56 @@ def _build_kml(
     return xml_bytes, style_ids
 
 
+def _detect_delimiter(sample: str) -> str:
+    """Elige el delimitador más probable a partir de las primeras líneas."""
+    counts = {delim: sample.count(delim) for delim in (",", ";", "\t", "|")}
+    best = max(counts, key=lambda d: counts[d])
+    return best if counts[best] > 0 else ","
+
+
+def _read_delimited(path: Path) -> pd.DataFrame:
+    """Lee CSV/TSV detectando delimitador y codificación (UTF-8 con o sin BOM / latin-1)."""
+    errors: list[str] = []
+    for encoding in ("utf-8-sig", "latin-1"):
+        try:
+            sample_lines: list[str] = []
+            with open(path, "r", encoding=encoding, errors="replace") as fh:
+                for _ in range(10):
+                    line = fh.readline()
+                    if not line:
+                        break
+                    sample_lines.append(line)
+            default_delim = "\t" if path.suffix.lower() == ".tsv" else _detect_delimiter("".join(sample_lines))
+            df = pd.read_csv(
+                path,
+                sep=default_delim,
+                encoding=encoding,
+                dtype=str,
+                keep_default_na=False,
+            )
+            df.columns = [sanitize_text(col) for col in df.columns]
+            return df
+        except Exception as exc:  # intenta la siguiente codificación
+            errors.append(f"{encoding}: {exc}")
+    raise ValueError(f"No se pudo leer el archivo separado por comas/columnas: {'; '.join(errors)}")
+
+
+def _read_input_table(path: Path) -> pd.DataFrame:
+    """Lee la tabla de entrada desde Excel o desde CSV/TSV (según la extensión)."""
+    suffix = path.suffix.lower()
+    if suffix in (".csv", ".tsv", ".txt"):
+        return _read_delimited(path)
+    try:
+        return pd.read_excel(path, sheet_name=0)
+    except Exception as excel_exc:
+        if suffix in (".xlsx", ".xlsm", ".xls"):
+            raise ValueError(f"No se pudo leer el Excel: {excel_exc}") from excel_exc
+        try:
+            return _read_delimited(path)
+        except Exception:
+            raise ValueError(f"No se pudo leer el archivo: {excel_exc}") from excel_exc
+
+
 def convert_excel_to_kmz(
     input_path: str | Path,
     output_path: str | Path,
@@ -417,22 +475,19 @@ def convert_excel_to_kmz(
     progress = progress or (lambda done, total: None)
 
     if not input_path.exists():
-        raise FileNotFoundError(f"No existe el archivo de Excel: {input_path}")
+        raise FileNotFoundError(f"No existe el archivo de entrada: {input_path}")
     if coord_format == "UTM" and not pyproj_available():
         raise RuntimeError("Para usar coordenadas UTM se requiere pyproj (pip install -r requirements.txt)")
 
-    log(f"Leyendo Excel: {input_path.name} (formato {coord_format})", "title")
+    log(f"Leyendo archivo: {input_path.name} (formato {coord_format})", "title")
     progress(0, 0)
 
-    try:
-        df = pd.read_excel(input_path, sheet_name=0)
-    except Exception as exc:
-        raise ValueError(f"No se pudo leer el Excel: {exc}") from exc
+    df = _read_input_table(input_path)
 
     cols = _resolve_columns(df, coord_format)
     total_rows = len(df)
     result = ExcelToKmzResult(output_path=output_path, total_rows=total_rows)
-    log(f"Total de filas de datos en el Excel: {total_rows}")
+    log(f"Total de filas de datos: {total_rows}")
 
     records: list[_ValidRecord] = []
     used_icons: dict[str, object] = {}
@@ -574,12 +629,12 @@ def convert_excel_to_kmz(
 def build_report_text(result: ExcelToKmzResult, input_path: str | Path = "", coord_format: str = "DD") -> str:
     """Genera el texto de reporte final (para el panel de resultados y exportación .txt)."""
     lines = [
-        "=== Reporte de conversión Excel -> KMZ ===",
+        "=== Reporte de conversión Excel/CSV -> KMZ ===",
         f"Archivo de entrada : {input_path}",
         f"Archivo KMZ        : {result.output_path}",
         f"Formato coordenadas: {coord_format}",
         "",
-        f"Total de filas en Excel       : {result.total_rows}",
+        f"Total de filas del archivo    : {result.total_rows}",
         f"Ubicaciones incluidas en KMZ  : {result.included}",
         f"Ubicaciones omitidas          : {result.omitted}",
     ]

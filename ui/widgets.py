@@ -224,3 +224,38 @@ class MetricCard(ctk.CTkFrame):
 
     def set_value(self, value) -> None:
         self.value_label.configure(text=str(value))
+
+
+class SafeScrollableFrame(ctk.CTkScrollableFrame):
+    """``CTkScrollableFrame`` tolerante a eventos de rueda con widgets no registrados.
+
+    CustomTkinter 5.2.x enlaza la rueda del ratón de forma global y su
+    ``_check_if_valid_scroll`` asume que ``event.widget`` siempre es un objeto
+    con ``.master``. En ciertas plataformas (Linux/X11 y algunos widgets
+    internos o ya destruidos de Tk) ``event.widget`` llega como ``str`` y el
+    scroll lanza ``AttributeError: 'str' object has no attribute 'master'``.
+    Esta subclase reemplaza esa comprobación por una versión defensiva.
+    """
+
+    def _check_if_valid_scroll(self, widget) -> bool:
+        seen: set[int] = set()
+        visited = 0
+        while widget is not None and visited < 100:
+            visited += 1
+            if isinstance(widget, str):
+                try:
+                    widget = self.nametowidget(widget)
+                except Exception:
+                    return False
+                continue
+            if widget is self._parent_canvas:
+                return True
+            if isinstance(widget, (ctk.CTkScrollbar, ctk.CTkSlider, ctk.CTkTextbox)):
+                return False
+            if isinstance(widget, ctk.CTkScrollableFrame):
+                return getattr(widget, "_parent_canvas", None) is self._parent_canvas
+            if id(widget) in seen:
+                return False
+            seen.add(id(widget))
+            widget = getattr(widget, "master", None)
+        return False

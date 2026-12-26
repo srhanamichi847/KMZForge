@@ -1,6 +1,7 @@
 """Pestaña 3: Excel -> KMZ (carga masiva)."""
 from __future__ import annotations
 
+import csv
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -13,7 +14,7 @@ from core.excel_to_kmz import (
     convert_excel_to_kmz,
     generate_template,
 )
-from ui.widgets import MetricCard, PathPicker
+from ui.widgets import MetricCard, PathPicker, SafeScrollableFrame
 
 FORMAT_OPTIONS = {
     "Grados Decimales (DD)": "DD",
@@ -28,20 +29,28 @@ class ExcelToKmzTab(ctk.CTkFrame):
         super().__init__(master, fg_color="transparent")
         self.app = app
         self._last_report: str = ""
+        self._last_result: ExcelToKmzResult | None = None
         self._build()
 
     def _build(self) -> None:
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(2, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        # Contenedor desplazable: la tarjeta completa (incluido el botón
+        # "Generar KMZ") siempre es accesible en pantallas pequeñas o con
+        # escalado DPI alto, evitando que se corte al maximizar.
+        self.scroll = SafeScrollableFrame(self, fg_color="transparent", corner_radius=0)
+        self.scroll.grid(row=0, column=0, sticky="nsew")
+        self.scroll.grid_columnconfigure(0, weight=1)
 
         # ------------------------------------------------------------ tarjeta 1
-        card = ctk.CTkFrame(self, corner_radius=12)
+        card = ctk.CTkFrame(self.scroll, corner_radius=12)
         card.grid(row=0, column=0, sticky="ew", padx=4, pady=(4, 8))
         card.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(
             card,
-            text="Convertir Excel a KMZ",
+            text="Convertir Excel o CSV a KMZ",
             font=ctk.CTkFont(size=16, weight="bold"),
         ).grid(row=0, column=0, sticky="w", padx=16, pady=(14, 2))
         ctk.CTkLabel(
@@ -74,17 +83,23 @@ class ExcelToKmzTab(ctk.CTkFrame):
         self.format_menu.grid(row=0, column=1, sticky="w", padx=(0, 14))
         ctk.CTkButton(
             format_row,
-            text="Generar plantilla Excel",
+            text="Generar plantilla",
             width=190,
             command=self._generate_template,
         ).grid(row=0, column=2, sticky="e")
 
         self.input_picker = PathPicker(
             card,
-            "Excel de entrada (.xlsx):",
+            "Archivo de entrada (.xlsx, .csv):",
             mode="open",
-            filetypes=[("Excel", "*.xlsx"), ("Todos", "*.*")],
-            placeholder_text="Selecciona el Excel con las ubicaciones",
+            filetypes=[
+                ("Excel / CSV / TSV", "*.xlsx *.xlsm *.csv *.tsv"),
+                ("Excel", "*.xlsx *.xlsm"),
+                ("CSV", "*.csv"),
+                ("TSV", "*.tsv"),
+                ("Todos", "*.*"),
+            ],
+            placeholder_text="Selecciona el Excel o CSV con las ubicaciones",
             on_change=self._on_input_change,
         )
         self.input_picker.grid(row=3, column=0, sticky="ew", padx=16, pady=6)
@@ -184,11 +199,11 @@ class ExcelToKmzTab(ctk.CTkFrame):
         self._on_icon_mode_change()
 
         # ------------------------------------------------------------ métricas
-        metrics = ctk.CTkFrame(self, fg_color="transparent")
+        metrics = ctk.CTkFrame(self.scroll, fg_color="transparent")
         metrics.grid(row=1, column=0, sticky="ew", padx=4, pady=(0, 8))
         for col in range(3):
             metrics.grid_columnconfigure(col, weight=1)
-        self.metric_total = MetricCard(metrics, "Total de filas en Excel", "#38bdf8")
+        self.metric_total = MetricCard(metrics, "Total de filas del archivo", "#38bdf8")
         self.metric_total.grid(row=0, column=0, sticky="ew", padx=(0, 8))
         self.metric_included = MetricCard(metrics, "Ubicaciones incluidas", "#4ade80")
         self.metric_included.grid(row=0, column=1, sticky="ew", padx=8)
@@ -196,8 +211,8 @@ class ExcelToKmzTab(ctk.CTkFrame):
         self.metric_omitted.grid(row=0, column=2, sticky="ew", padx=(8, 0))
 
         # ------------------------------------------------------------ resultados
-        result_card = ctk.CTkFrame(self, corner_radius=12)
-        result_card.grid(row=2, column=0, sticky="nsew", padx=4, pady=(0, 4))
+        result_card = ctk.CTkFrame(self.scroll, corner_radius=12)
+        result_card.grid(row=2, column=0, sticky="ew", padx=4, pady=(0, 4))
         result_card.grid_columnconfigure(0, weight=1)
         result_card.grid_rowconfigure(1, weight=1)
 
@@ -238,7 +253,7 @@ class ExcelToKmzTab(ctk.CTkFrame):
 
     def _on_input_change(self, path: str) -> None:
         candidate = Path(path)
-        if candidate.suffix.lower() == ".xlsx":
+        if candidate.suffix.lower() in (".xlsx", ".xlsm", ".csv", ".tsv"):
             self.output_picker.set_if_empty(candidate.with_suffix(".kmz"))
 
     # -------------------------------------------------------- asignación de íconos
@@ -306,22 +321,29 @@ class ExcelToKmzTab(ctk.CTkFrame):
         fmt = self._selected_format()
         path = filedialog.asksaveasfilename(
             parent=self,
-            title="Guardar plantilla Excel",
+            title="Guardar plantilla",
             defaultextension=".xlsx",
             initialfile=f"plantilla_kmzforge_{fmt.lower()}.xlsx",
-            filetypes=[("Excel", "*.xlsx")],
+            filetypes=[
+                ("Excel", "*.xlsx"),
+                ("CSV (separado por comas)", "*.csv"),
+                ("TSV (separado por tabulaciones)", "*.tsv"),
+            ],
         )
         if not path:
             return
+        path_obj = Path(path)
+        if path_obj.suffix.lower() not in (".xlsx", ".csv", ".tsv"):
+            path_obj = path_obj.with_suffix(".xlsx")
         try:
-            generate_template(path, fmt, log=self.app.log)
+            generate_template(path_obj, fmt, log=self.app.log)
         except Exception as exc:
             self.app.log(f"Error al generar la plantilla: {exc}", "error")
-            messagebox.showerror("Plantilla Excel", str(exc), parent=self)
+            messagebox.showerror("Plantilla", str(exc), parent=self)
             return
         messagebox.showinfo(
             "Plantilla generada",
-            f"Se creó la plantilla ({fmt}):\n{path}\n\nIncluye filas de ejemplo; bórralas antes de convertir.",
+            f"Se creó la plantilla ({fmt}):\n{path_obj}\n\nIncluye filas de ejemplo; bórralas antes de convertir.",
             parent=self,
         )
 
@@ -333,14 +355,16 @@ class ExcelToKmzTab(ctk.CTkFrame):
 
         input_text = self.input_picker.get()
         if not input_text:
-            messagebox.showwarning("Falta el archivo", "Selecciona el Excel (.xlsx) de entrada.", parent=self)
+            messagebox.showwarning("Falta el archivo", "Selecciona el Excel (.xlsx) o CSV de entrada.", parent=self)
             return
         input_path = Path(input_text)
         if not input_path.exists():
             messagebox.showerror("Archivo no encontrado", f"No existe:\n{input_path}", parent=self)
             return
-        if input_path.suffix.lower() != ".xlsx":
-            messagebox.showwarning("Extensión no válida", "El archivo de entrada debe ser .xlsx", parent=self)
+        if input_path.suffix.lower() not in (".xlsx", ".xlsm", ".csv", ".tsv", ".txt"):
+            messagebox.showwarning(
+                "Extensión no válida", "El archivo de entrada debe ser .xlsx, .xlsm, .csv o .tsv", parent=self
+            )
             return
 
         # Selección manual de la ruta de guardado (diálogo nativo "Guardar como...")
@@ -389,15 +413,16 @@ class ExcelToKmzTab(ctk.CTkFrame):
             report = build_report_text(result, input_path, fmt)
             self.app.post_ui(lambda: self._on_success(result, report))
 
-        self.app.run_background("Excel → KMZ", work)
+        self.app.run_background("Excel/CSV → KMZ", work)
 
     def _on_success(self, result: ExcelToKmzResult, report: str) -> None:
+        self._last_result = result
         self.metric_total.set_value(result.total_rows)
         self.metric_included.set_value(result.included)
         self.metric_omitted.set_value(result.omitted)
         self._last_report = report
         self._set_report_text(report)
-        self.app.log("Conversión Excel → KMZ finalizada.", "ok")
+        self.app.log("Conversión a KMZ finalizada.", "ok")
 
     def _export_report(self) -> None:
         if not self._last_report:
@@ -410,13 +435,31 @@ class ExcelToKmzTab(ctk.CTkFrame):
             title="Guardar reporte como",
             defaultextension=".txt",
             initialfile="reporte_conversion.txt",
-            filetypes=[("Archivo de texto", "*.txt")],
+            filetypes=[("Archivo de texto", "*.txt"), ("CSV (detalle de filas)", "*.csv")],
         )
         if not path:
             return
+        path_obj = Path(path)
         try:
-            Path(path).write_text(self._last_report, encoding="utf-8")
+            if path_obj.suffix.lower() == ".csv":
+                self._write_report_csv(path_obj)
+            else:
+                if path_obj.suffix.lower() != ".txt":
+                    path_obj = path_obj.with_suffix(".txt")
+                path_obj.write_text(self._last_report, encoding="utf-8")
         except OSError as exc:
             messagebox.showerror("Exportar reporte", f"No se pudo guardar:\n{exc}", parent=self)
             return
-        self.app.log(f"Reporte exportado: {path}", "ok")
+        self.app.log(f"Reporte exportado: {path_obj}", "ok")
+
+    def _write_report_csv(self, path: Path) -> None:
+        """Exporta el detalle de errores y advertencias como CSV."""
+        result = self._last_result
+        rows: list[tuple[str, int, str, str]] = []
+        if result is not None:
+            rows += [("error", i.fila, i.nombre, i.motivo) for i in result.errors]
+            rows += [("advertencia", i.fila, i.nombre, i.motivo) for i in result.warnings]
+        with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(["tipo", "fila", "nombre", "motivo"])
+            writer.writerows(rows)

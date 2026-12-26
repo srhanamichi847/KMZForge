@@ -12,7 +12,7 @@ import customtkinter as ctk
 from tkinter import messagebox
 
 from core.icon_library import IconLibrary
-from core.paths import APP_NAME
+from core.paths import APP_NAME, APP_VERSION
 from core.resources import app_icon_path, asset_path, bundled_pins_dir
 from core.utils import ConversionCancelled
 from ui.tab_excel_to_kmz import ExcelToKmzTab
@@ -31,9 +31,10 @@ class App(ctk.CTk):
         super().__init__(className=APP_NAME)
 
         self._window_icon = None  # referencia viva del PhotoImage del icono
-        self.title(APP_NAME)
-        self.geometry("1120x940")
-        self.minsize(980, 820)
+        self.title(f"{APP_NAME} {APP_VERSION}")
+        width, height = self._initial_size()
+        self.geometry(f"{width}x{height}")
+        self.minsize(min(900, width), min(560, height))
 
         self.library = IconLibrary()
         self._ui_queue: queue.Queue[Callable[[], None]] = queue.Queue()
@@ -49,6 +50,30 @@ class App(ctk.CTk):
         self.log(f"{APP_NAME} listo. Biblioteca de íconos en: {self.library.icons_dir}", "info")
 
     # -------------------------------------------------------------- recursos
+    def report_callback_exception(self, exc, val, tb) -> None:
+        """Envía los errores de callbacks de Tk a la consola de la app."""
+        message = str(val)
+        # Errores internos de la rueda del ratón en CTkScrollableFrame: ignorar
+        if isinstance(val, AttributeError) and "has no attribute 'master'" in message:
+            return
+        try:
+            self.log(f"Error interno de la interfaz: {type(val).__name__}: {message}", "error")
+        except Exception:
+            pass
+
+    def _initial_size(self) -> tuple[int, int]:
+        """Tamaño inicial adaptado a la pantalla real (evita cortes en portátiles)."""
+        try:
+            screen_w = self.winfo_screenwidth()
+            screen_h = self.winfo_screenheight()
+        except Exception:
+            return 1120, 940
+        if screen_w <= 0 or screen_h <= 0:
+            return 1120, 940
+        width = max(860, min(1120, screen_w - 60))
+        height = max(560, min(940, screen_h - 120))
+        return width, height
+
     def _apply_window_icon(self) -> None:
         """Carga el icono de la ventana de forma segura (desarrollo, .exe y Flatpak)."""
         try:
@@ -99,7 +124,7 @@ class App(ctk.CTk):
         ).grid(row=0, column=0, sticky="w", padx=18, pady=(12, 0))
         ctk.CTkLabel(
             header,
-            text="Conversión bidireccional KMZ/KML ↔ Excel con biblioteca de íconos PNG",
+            text="Conversión KMZ/KML ↔ Excel, CSV, GeoJSON, GPX y más, con biblioteca de íconos PNG",
             font=ctk.CTkFont(size=12),
             text_color="#9ca3af",
         ).grid(row=1, column=0, sticky="w", padx=18, pady=(0, 12))

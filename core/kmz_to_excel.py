@@ -26,6 +26,14 @@ from PIL import Image as PILImage
 
 from .coordinates import decimal_to_dms, decimal_to_utm, pyproj_available
 from .excel_style import style_dataframe_sheet
+from .export_formats import (
+    resolve_export_format,
+    write_delimited,
+    write_geojson,
+    write_gpx,
+    write_html,
+    write_kml,
+)
 from .utils import ConversionCancelled, safe_filename, sanitize_text
 
 LogFn = Callable[[str, str], None]
@@ -79,6 +87,7 @@ class KmzToExcelResult:
     extracted_icon_files: list[str] = field(default_factory=list)
     imported_icons: list[str] = field(default_factory=list)
     output_columns: list[str] = field(default_factory=list)
+    output_format: str = "xlsx"
 
 
 # --------------------------------------------------------------------------- #
@@ -536,6 +545,10 @@ def convert_kmz_to_excel(
         raise FileNotFoundError(f"No existe el archivo de entrada: {input_path}")
 
     options.formats = formats
+    export_format = resolve_export_format(output_path)
+    if options.embed_thumbnails and export_format != "xlsx":
+        log("Las miniaturas del ícono solo se incrustan en Excel; se omitieron para este formato.", "warn")
+        options.embed_thumbnails = False
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if not options.extract_icons:
         extract_dir: Optional[Path] = None
@@ -545,7 +558,7 @@ def convert_kmz_to_excel(
     log(f"Leyendo archivo: {input_path.name}", "title")
     progress(0, 0)
 
-    result = KmzToExcelResult(output_path=output_path)
+    result = KmzToExcelResult(output_path=output_path, output_format=export_format)
     extracted_names: dict[str, tuple[str, bytes]] = {}
     warned_missing: set[str] = set()
 
@@ -616,13 +629,32 @@ def convert_kmz_to_excel(
         except RuntimeError as exc:
             raise RuntimeError(str(exc)) from exc
 
-        log(f"Escribiendo Excel: {output_path.name}", "info")
-        with pd.ExcelWriter(output_path, engine="openpyxl") as writer:
-            df.to_excel(writer, index=False, sheet_name="Ubicaciones")
-            ws = writer.book["Ubicaciones"]
-            style_dataframe_sheet(ws, df)
-            if options.embed_thumbnails:
-                _insert_thumbnails(ws, records, columns, log)
+        doc_name = output_path.stem
+        if export_format == "xlsx":
+            log(f"Escribiendo Excel: {output_path.name}", "info")
+            with pd.ExcelWriter(output_path, engine="openpyxl") as writer:
+                df.to_excel(writer, index=False, sheet_name="Ubicaciones")
+                ws = writer.book["Ubicaciones"]
+                style_dataframe_sheet(ws, df)
+                if options.embed_thumbnails:
+                    _insert_thumbnails(ws, records, columns, log)
+        elif export_format in ("csv", "tsv"):
+            log(f"Escribiendo {export_format.upper()}: {output_path.name}", "info")
+            write_delimited(output_path, df, delimiter="\t" if export_format == "tsv" else ",")
+        elif export_format == "geojson":
+            log(f"Escribiendo GeoJSON: {output_path.name}", "info")
+            write_geojson(output_path, records, name=doc_name)
+        elif export_format == "gpx":
+            log(f"Escribiendo GPX: {output_path.name}", "info")
+            write_gpx(output_path, records, name=doc_name)
+        elif export_format == "kml":
+            log(f"Escribiendo KML: {output_path.name}", "info")
+            write_kml(output_path, records, name=doc_name)
+        elif export_format == "html":
+            log(f"Escribiendo tabla HTML: {output_path.name}", "info")
+            write_html(output_path, df, title=doc_name)
+        else:  # defensivo: resolve_export_format ya validó
+            raise ValueError(f"Formato de salida no soportado: {export_format}")
 
     result.exported = len(records)
     result.output_columns = columns
